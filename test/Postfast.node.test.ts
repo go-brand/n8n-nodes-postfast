@@ -12,6 +12,7 @@ type Handler = (request: IHttpRequestOptions) => unknown;
 
 function context(parameters: IDataObject, handler: Handler, continueOnFail = false) {
 	const requests: IHttpRequestOptions[] = [];
+	const uploads: IHttpRequestOptions[] = [];
 	const node = {
 		id: 'node-1',
 		name: 'Postfast',
@@ -35,12 +36,52 @@ function context(parameters: IDataObject, handler: Handler, continueOnFail = fal
 				requests.push(request);
 				return handler(request);
 			},
+			httpRequest: async (request: IHttpRequestOptions) => {
+				uploads.push(request);
+				return {};
+			},
+			assertBinaryData: (_item: number, field: string) => {
+				if (field !== 'photo') throw new Error(`No binary data property "${field}"`);
+				return { mimeType: 'image/png', fileName: 'doors.png', data: '' };
+			},
+			getBinaryDataBuffer: async () => Buffer.from('png-bytes'),
 		},
 	};
-	return { ctx: fake as unknown as IExecuteFunctions, requests };
+	return { ctx: fake as unknown as IExecuteFunctions, requests, uploads };
 }
 
+const ASSET = '01937a5e-0000-7000-8000-0000000000m1';
+const VARIANT = '01937a5e-0000-7000-8000-0000000000b1';
+
 const api: Handler = (request) => {
+	if (request.url.endsWith('/media/uploads'))
+		return {
+			data: {
+				uploadId: 'up-1',
+				mediaAssetId: ASSET,
+				uploadUrl: 'https://media.test/put/up-1',
+				requiredHeaders: { 'Content-Type': 'image/png' },
+			},
+		};
+	if (request.url.endsWith('/media/uploads/up-1/complete'))
+		return { data: { mediaAssetId: ASSET, status: 'active' } };
+	if (request.url.includes(`/posts/${POST}/variants`))
+		return [
+			{
+				id: VARIANT,
+				content: {
+					integrationId: 'bluesky',
+					type: 'post',
+					items: [{ id: 'i1', text: 'Hi', media: [] }],
+				},
+			},
+		];
+	if (request.url.endsWith('/platforms/posts/content/bulk')) return { data: [] };
+	if (request.url.endsWith(`/posts/${POST}/queue`))
+		return { data: { id: POST, statusId: 'scheduled', scheduledAt: '2027-01-06T09:00:00.000Z' } };
+	if (request.url.endsWith(`/posts/${POST}/publish`))
+		return { data: { id: POST, statusId: 'processing' } };
+	if (request.method === 'DELETE') return { data: { id: POST } };
 	if (request.url.endsWith('/posts'))
 		return { post: { id: POST, teamId: TEAM, statusId: 'draft' } };
 	if (request.url.endsWith(`/posts/${POST}/schedule`)) {
@@ -130,6 +171,94 @@ describe('Postfast node', () => {
 		const lenient = context({ ...schedule, operation: 'createDraft' }, failing, true);
 		const [output] = await new Postfast().execute.call(lenient.ctx);
 		expect(output?.[0]?.json).toEqual({ error: 'This key cannot write to this workspace.' });
+	});
+
+	it('uploads binary media and attaches it to every channel before scheduling', async () => {
+		const { ctx, requests, uploads } = context({ ...schedule, binaryFields: 'photo' }, api);
+		await new Postfast().execute.call(ctx);
+
+		expect(requests.map((r) => `${r.method} ${r.url.replace('https://api.test/v1', '')}`)).toEqual([
+			'POST /media/uploads',
+			'POST /media/uploads/up-1/complete',
+			'POST /posts',
+			`GET /posts/${POST}/variants?teamId=${TEAM}`,
+			'POST /platforms/posts/content/bulk',
+			`POST /posts/${POST}/schedule`,
+		]);
+		expect(requests[0]?.body).toEqual({
+			teamId: TEAM,
+			filename: 'doors.png',
+			mimeType: 'image/png',
+			sizeBytes: 9,
+		});
+		expect(uploads[0]).toMatchObject({
+			method: 'PUT',
+			url: 'https://media.test/put/up-1',
+			headers: { 'Content-Type': 'image/png' },
+		});
+		const bulk = requests[4]?.body as {
+			variants: Array<{ postVariantId: string; content: IDataObject }>;
+		};
+		expect(bulk.variants[0]?.postVariantId).toBe(VARIANT);
+		expect(bulk.variants[0]?.content).toMatchObject({
+			items: [{ id: 'i1', text: 'Hi', media: [{ mediaAssetId: ASSET, type: 'image' }] }],
+		});
+	});
+
+	it('names a missing binary field instead of posting without media', async () => {
+		const { ctx, requests } = context({ ...schedule, binaryFields: 'image' }, api);
+		await expect(new Postfast().execute.call(ctx)).rejects.toThrow(/image/);
+		expect(requests).toEqual([]);
+	});
+
+	it.each([
+		['addToQueue', 'queue'],
+		['publishNow', 'publish'],
+	])('%s creates the post, then calls %s once', async (operation, step) => {
+		const { ctx, requests } = context({ ...schedule, operation }, api);
+		await new Postfast().execute.call(ctx);
+		expect(requests.map((r) => r.url.replace('https://api.test/v1', ''))).toEqual([
+			'/posts',
+			`/posts/${POST}/${step}`,
+		]);
+		expect(requests[1]?.body).toEqual({ teamId: TEAM });
+		expect(requests[1]?.headers?.['Idempotency-Key']).toBe(`n8n-exec-7-node-1-0:${step}`);
+	});
+
+	it('pages through posts until the limit, passing filters in UTC', async () => {
+		const pages = [
+			{ data: [{ id: 'p1' }, { id: 'p2' }], meta: { nextCursor: 'c2' } },
+			{ data: [{ id: 'p3' }, { id: 'p4' }], meta: { nextCursor: 'c3' } },
+		];
+		const { ctx, requests } = context(
+			{
+				resource: 'post',
+				operation: 'getAll',
+				workspaceId: TEAM,
+				returnAll: false,
+				limit: 3,
+				filters: { statusId: ['scheduled'], from: '2027-01-01T00:00:00' },
+			},
+			() => pages.shift(),
+		);
+		const [output] = await new Postfast().execute.call(ctx);
+		expect(output?.map((item) => item.json.id)).toEqual(['p1', 'p2', 'p3']);
+		const first = new URL(requests[0]?.url ?? '');
+		expect(first.searchParams.get('statusId[]')).toBe('scheduled');
+		expect(first.searchParams.get('dateRange[from]')).toBe('2026-12-31T23:00:00.000Z');
+		expect(first.searchParams.get('limit')).toBe('3');
+		expect(new URL(requests[1]?.url ?? '').searchParams.get('cursor')).toBe('c2');
+		expect(new URL(requests[1]?.url ?? '').searchParams.get('limit')).toBe('1');
+	});
+
+	it('deletes a post in the workspace', async () => {
+		const { ctx, requests } = context(
+			{ resource: 'post', operation: 'delete', workspaceId: TEAM, postId: POST },
+			api,
+		);
+		const [output] = await new Postfast().execute.call(ctx);
+		expect(output?.[0]?.json).toEqual({ id: POST, deleted: true });
+		expect(requests[0]).toMatchObject({ method: 'DELETE', body: { teamId: TEAM } });
 	});
 
 	it('lists channels as one item each', async () => {

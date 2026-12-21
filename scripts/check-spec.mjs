@@ -9,6 +9,14 @@ const USED = [
 		body: ['teamId', 'connections', 'initialContent', 'statusId', 'title'],
 	},
 	{ method: 'post', path: '/posts/{id}/schedule', body: ['teamId', 'timestamp'] },
+	{ method: 'post', path: '/posts/{id}/queue', body: ['teamId'] },
+	{ method: 'post', path: '/posts/{id}/publish', body: ['teamId'] },
+	{ method: 'get', path: '/posts' },
+	{ method: 'delete', path: '/posts/{id}', body: ['teamId'] },
+	{ method: 'post', path: '/media/uploads', body: ['teamId', 'filename', 'mimeType', 'sizeBytes'] },
+	{ method: 'post', path: '/media/uploads/{uploadId}/complete', body: ['teamId'] },
+	{ method: 'get', path: '/posts/{postId}/variants' },
+	{ method: 'post', path: '/platforms/posts/content/bulk', body: ['teamId', 'variants'] },
 ];
 
 const response = await fetch(SPEC_URL);

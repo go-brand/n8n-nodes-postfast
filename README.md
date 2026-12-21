@@ -1,6 +1,6 @@
 # Postfast for n8n
 
-Draft and schedule social posts from any n8n workflow with [Postfast](https://post.fast): X, LinkedIn, Instagram, TikTok, Threads, Bluesky, Facebook, YouTube, Pinterest and more. Turn a new RSS item, a form answer or a spreadsheet row into a post that goes out on time.
+Draft, schedule and publish social posts from any n8n workflow with [Postfast](https://post.fast): X, LinkedIn, Instagram, TikTok, Threads, Bluesky, Facebook, YouTube, Pinterest and more. Turn a new RSS item, a form answer or a spreadsheet row into a post that goes out on time.
 
 ## Install
 
@@ -18,10 +18,16 @@ n8n checks the key when you save the credential.
 | Resource | Operation        | What it does                                                                          |
 | -------- | ---------------- | ------------------------------------------------------------------------------------- |
 | Post     | **Schedule**     | Creates a post on the chosen channels and schedules it for **Publish At**.            |
+| Post     | **Add to Queue** | Creates a post and gives each channel its next open posting time.                     |
+| Post     | **Publish Now**  | Creates a post and publishes it right away.                                           |
 | Post     | **Create Draft** | Creates a draft in the Postfast calendar for your team to edit, approve and schedule. |
+| Post     | **Get Many**     | Lists posts, filtered by status and date, one item each.                              |
+| Post     | **Delete**       | Deletes a post.                                                                       |
 | Channel  | **Get Many**     | Lists the workspace's connected channels, one item each.                              |
 
 Pick the workspace and channels from the lists, or pass IDs with an expression. A **Publish At** time without an offset uses the workflow's timezone.
+
+To attach images, videos or PDFs, name the input's binary fields in **Media Binary Fields** (for example `data`, or `data, cover`). Instagram, TikTok, YouTube and Pinterest need media.
 
 The node also works as a tool for n8n's AI Agent.
 
@@ -37,6 +43,8 @@ Every write sends an idempotency key, so a retried execution never posts twice. 
    - Text: `{{ $json.title }} {{ $json.link }}`
    - Publish At: `{{ $now.plus({ hours: 1 }).toISO() }}`
    - Idempotency Key: `{{ $json.link }}`
+
+Use **Add to Queue** instead of **Schedule** to let Postfast pick each channel's next open slot.
 
 ## Resources
 
