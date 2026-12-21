@@ -1,0 +1,58 @@
+{
+	"name": "@postfast/n8n-nodes-postfast",
+	"version": "0.1.0",
+	"description": "n8n node for Postfast: draft and schedule social posts on X, LinkedIn, Instagram, TikTok, Threads, Bluesky and more.",
+	"license": "MIT",
+	"homepage": "https://post.fast",
+	"keywords": [
+		"n8n-community-node-package",
+		"postfast",
+		"social-media",
+		"scheduling"
+	],
+	"author": {
+		"name": "Postfast",
+		"email": "hello@post.fast",
+		"url": "https://post.fast"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/go-brand/n8n-nodes-postfast.git"
+	},
+	"scripts": {
+		"build": "n8n-node build",
+		"build:watch": "tsc --watch",
+		"dev": "n8n-node dev",
+		"lint": "n8n-node lint",
+		"lint:fix": "n8n-node lint --fix",
+		"test": "vitest run",
+		"check:spec": "node scripts/check-spec.mjs",
+		"release": "n8n-node release",
+		"prepublishOnly": "n8n-node prerelease"
+	},
+	"files": [
+		"dist"
+	],
+	"n8n": {
+		"n8nNodesApiVersion": 1,
+		"strict": true,
+		"credentials": [
+			"dist/credentials/PostfastApi.credentials.js"
+		],
+		"nodes": [
+			"dist/nodes/Postfast/Postfast.node.js"
+		]
+	},
+	"devDependencies": {
+		"@n8n/node-cli": "1.6.5",
+		"eslint": "9.32.0",
+		"n8n-workflow": "3.6.2",
+		"prettier": "3.6.2",
+		"release-it": "21.3.0",
+		"typescript": "5.9.2",
+		"vitest": "5.1.1"
+	},
+	"peerDependencies": {
+		"n8n-workflow": "*"
+	}
+}
