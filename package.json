@@ -1,6 +1,6 @@
 {
 	"name": "@postfast/n8n-nodes-postfast",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "n8n node for Postfast: draft and schedule social posts on X, LinkedIn, Instagram, TikTok, Threads, Bluesky and more.",
 	"license": "MIT",
 	"homepage": "https://post.fast",
