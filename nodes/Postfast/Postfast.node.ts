@@ -556,7 +556,9 @@ async function uploadMedia(
 				{ itemIndex, description: 'Attach images, GIFs, videos or PDFs.' },
 			);
 		}
-		const bytes = await context.helpers.getBinaryDataBuffer(itemIndex, field);
+		const sizeBytes = binary.id
+			? (await context.helpers.getBinaryMetadata(binary.id)).fileSize
+			: Buffer.byteLength(binary.data, 'base64');
 		const fileName = binary.fileName || `${field}.${binary.fileExtension ?? 'bin'}`;
 		const { data: ticket } = await postfastRequest<{ data: UploadTicket }>(context, {
 			method: 'POST',
@@ -565,7 +567,7 @@ async function uploadMedia(
 				teamId: workspaceId,
 				filename: fileName,
 				mimeType,
-				sizeBytes: bytes.length,
+				sizeBytes,
 			},
 			idempotencyKey: `${key}:upload-${index}`,
 			itemIndex,
@@ -574,7 +576,7 @@ async function uploadMedia(
 			method: 'PUT',
 			url: ticket.uploadUrl,
 			headers: ticket.requiredHeaders,
-			body: bytes,
+			body: await context.helpers.getBinaryDataBuffer(itemIndex, field),
 		});
 		await postfastRequest(context, {
 			method: 'POST',

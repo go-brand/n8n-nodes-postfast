@@ -10,9 +10,17 @@ const CHANNEL = '01937a5e-0000-7000-8000-0000000000c1';
 
 type Handler = (request: IHttpRequestOptions) => unknown;
 
-function context(parameters: IDataObject, handler: Handler, continueOnFail = false) {
+const PHOTO = Buffer.from('png-bytes');
+
+function context(
+	parameters: IDataObject,
+	handler: Handler,
+	continueOnFail = false,
+	storedBinaryId?: string,
+) {
 	const requests: IHttpRequestOptions[] = [];
 	const uploads: IHttpRequestOptions[] = [];
+	const reads: string[] = [];
 	const node = {
 		id: 'node-1',
 		name: 'Postfast',
@@ -42,12 +50,24 @@ function context(parameters: IDataObject, handler: Handler, continueOnFail = fal
 			},
 			assertBinaryData: (_item: number, field: string) => {
 				if (field !== 'photo') throw new Error(`No binary data property "${field}"`);
-				return { mimeType: 'image/png', fileName: 'doors.png', data: '' };
+				return {
+					mimeType: 'image/png',
+					fileName: 'doors.png',
+					data: storedBinaryId ? 'filesystem-v2' : PHOTO.toString('base64'),
+					id: storedBinaryId,
+				};
 			},
-			getBinaryDataBuffer: async () => Buffer.from('png-bytes'),
+			getBinaryMetadata: async (id: string) => {
+				expect(id).toBe(storedBinaryId);
+				return { fileSize: PHOTO.length };
+			},
+			getBinaryDataBuffer: async (_item: number, field: string) => {
+				reads.push(field);
+				return PHOTO;
+			},
 		},
 	};
-	return { ctx: fake as unknown as IExecuteFunctions, requests, uploads };
+	return { ctx: fake as unknown as IExecuteFunctions, requests, uploads, reads };
 }
 
 const ASSET = '01937a5e-0000-7000-8000-0000000000m1';
@@ -204,6 +224,26 @@ describe('Postfast node', () => {
 			items: [{ id: 'i1', text: 'Hi', media: [{ mediaAssetId: ASSET, type: 'image' }] }],
 		});
 	});
+
+	it.each([undefined, 'filesystem-v2:photo-1'])(
+		'does not load a file that Postfast refuses for its size (stored as %s)',
+		async (storedBinaryId) => {
+			const tooLarge: Handler = () => {
+				throw Object.assign(new Error('Request failed with status code 400'), {
+					response: { status: 400, body: { detail: 'Images can be at most 70 MB.' } },
+				});
+			};
+			const { ctx, requests, reads } = context(
+				{ ...schedule, binaryFields: 'photo' },
+				tooLarge,
+				false,
+				storedBinaryId,
+			);
+			await expect(new Postfast().execute.call(ctx)).rejects.toThrow(/at most 70 MB/);
+			expect(requests[0]?.body).toMatchObject({ sizeBytes: PHOTO.length });
+			expect(reads).toEqual([]);
+		},
+	);
 
 	it('names a missing binary field instead of posting without media', async () => {
 		const { ctx, requests } = context({ ...schedule, binaryFields: 'image' }, api);
